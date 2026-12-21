@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern Hafıza Oyunu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (Ses efektleri için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #1e293b, #0f172a, #020617);
+            min-height: 100vh;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        /* 3D Kart Çevirme Efektleri */
+        .perspective {
+            perspective: 1000px;
+        }
+
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.55s cubic-bezier(0.4, 0.2, 0.2, 1);
+            transform-style: preserve-3d;
+            cursor: pointer;
+        }
+
+        .card.flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        .card.matched .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+        }
+
+        /* Kapalı yüz (Arka plan deseni) */
+        .card-front {
+            background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            transition: all 0.2s ease;
+        }
+
+        .card:not(.flipped):not(.matched):hover .card-front {
+            background: linear-gradient(135deg, #475569 0%, #334155 100%);
+            border-color: rgba(99, 102, 241, 0.6);
+            box-shadow: 0 0 18px rgba(99, 102, 241, 0.35);
+            transform: translateY(-2px);
+        }
+
+        /* Açık yüz (Emoji / İkon) */
+        .card-back {
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            border: 2px solid #818cf8;
+            transform: rotateY(180deg);
+            box-shadow: 0 10px 25px rgba(99, 102, 241, 0.25);
+        }
+
+        /* Doğru eşleşme animasyonu */
+        .card.matched .card-back {
+            background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+            border-color: #10b981;
+            box-shadow: 0 0 20px rgba(16, 185, 129, 0.45);
+            animation: matchPulse 0.5s ease-out;
+        }
+
+        /* Yanlış eşleşme titreşim animasyonu */
+        .card.wrong .card-inner {
+            animation: shake 0.45s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        .card.wrong .card-back {
+            background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+            border-color: #ef4444;
+        }
+
+        @keyframes matchPulse {
+            0% { transform: rotateY(180deg) scale(1); }
+            50% { transform: rotateY(180deg) scale(1.08); }
+            100% { transform: rotateY(180deg) scale(1); }
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: rotateY(180deg) translate3d(-2px, 0, 0); }
+            20%, 80% { transform: rotateY(180deg) translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: rotateY(180deg) translate3d(-6px, 0, 0); }
+            40%, 60% { transform: rotateY(180deg) translate3d(6px, 0, 0); }
+        }
+
+        /* Glassmorphism panel */
+        .glass {
+            background: rgba(30, 41, 59, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* Modal giriş animasyonu */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.88) translateY(10px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-start p-4 sm:p-6 md:p-8">
+
+    <!-- Üst Başlık ve Kontrol Paneli -->
+    <div class="w-full max-w-4xl flex flex-col gap-5 mb-6">
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="text-center sm:text-left">
+                <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-cyan-400 bg-clip-text text-transparent">
+                    Hafıza Oyunu
+                </h1>
+                <p class="text-slate-400 text-sm mt-1">Aynı eşli kartları bul, en az hamleyle bitir!</p>
+            </div>
+
+            <!-- Ses ve Yeniden Başlatma Butonları -->
+            <div class="flex items-center gap-2">
+                <button id="soundToggle" title="Sesi Aç/Kapat" class="glass p-3 rounded-xl hover:bg-slate-700/70 transition text-slate-200 flex items-center justify-center">
+                    <svg id="soundOnIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    </svg>
+                    <svg id="soundOffIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 hidden text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                    </svg>
+                </button>
+                <button id="restartBtn" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-indigo-600/30 transition flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Yeniden Başlat
+                </button>
+            </div>
+        </div>
+
+        <!-- Zorluk Seçimi ve İstatistik Barı -->
+        <div class="glass rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+            <!-- Zorluk Butonları -->
+            <div class="flex items-center gap-2 w-full md:w-auto justify-center" id="difficultyContainer">
+                <button data-level="normal" class="diff-btn flex-1 md:flex-none px-4 py-2 rounded-xl text-sm font-semibold transition border border-transparent">
+                    Normal (4×4)
+                </button>
+                <button data-level="hard" class="diff-btn flex-1 md:flex-none px-4 py-2 rounded-xl text-sm font-semibold transition border border-transparent">
+                    Zor (6×4)
+                </button>
+                <button data-level="extreme" class="diff-btn flex-1 md:flex-none px-4 py-2 rounded-xl text-sm font-semibold transition border border-transparent">
+                    Daha Zor (6×6)
+                </button>
+            </div>
+
+            <!-- İstatistikler -->
+            <div class="flex items-center justify-around w-full md:w-auto gap-6 px-2">
+                <div class="flex flex-col items-center">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-medium">Süre</span>
+                    <span id="timer" class="text-lg font-bold text-cyan-400 tabular-nums">00:00</span>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div class="flex flex-col items-center">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-medium">Hamle</span>
+                    <span id="moves" class="text-lg font-bold text-indigo-400 tabular-nums">0</span>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div class="flex flex-col items-center">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-medium">Eşleşme</span>
+                    <span id="matches" class="text-lg font-bold text-emerald-400 tabular-nums">0 / 8</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Oyun Tahtası -->
+    <div id="gameBoard" class="w-full max-w-4xl grid gap-3 sm:gap-4 transition-all duration-300">
+        <!-- Kartlar JS ile buraya eklenecek -->
+    </div>
+
+    <!-- Kazanma Modalı (Alert yerine özel mesaj kutusu) -->
+    <div id="winModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass animate-pop rounded-3xl p-8 max-w-sm w-full text-center border border-indigo-500/30 shadow-2xl shadow-indigo-900/40">
+            <div class="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center text-4xl shadow-lg shadow-emerald-500/30">
+                🏆
+            </div>
+            <h2 class="text-2xl font-extrabold text-white mb-2">Tebrikler!</h2>
+            <p class="text-slate-300 text-sm mb-6">Tüm eşleşmeleri başarıyla tamamladın.</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-800/70 rounded-xl p-3 border border-slate-700">
+                    <span class="text-xs text-slate-400 block">Toplam Süre</span>
+                    <span id="finalTime" class="text-xl font-bold text-cyan-400">00:00</span>
+                </div>
+                <div class="bg-slate-800/70 rounded-xl p-3 border border-slate-700">
+                    <span class="text-xs text-slate-400 block">Toplam Hamle</span>
+                    <span id="finalMoves" class="text-xl font-bold text-indigo-400">0</span>
+                </div>
+            </div>
+
+            <button id="playAgainBtn" class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-indigo-600/30 transition active:scale-95">
+                Tekrar Oyna
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Emoji havuzu (Daha Zor seviye için 18 benzersiz emoji)
+        const EMOJI_POOL = [
+            '🚀', '🎧', '⚡', '💎', '🎮', '🔥',
+            '🌟', '🎯', '🧩', '🎨', '🦄', '🍀',
+            '🛸', '🏆', '🌙', '❄️', '🎸', '🦊'
+        ];
+
+        // Zorluk seviyesi ayarları
+        const LEVELS = {
+            normal: { pairs: 8, colsClass: 'grid-cols-4', aspect: 'aspect-square', emojiSize: 'text-3xl sm:text-5xl', maxWidth: 'max-w-lg' },
+            hard:   { pairs: 12, colsClass: 'grid-cols-4 sm:grid-cols-6', aspect: 'aspect-square', emojiSize: 'text-3xl sm:text-4xl', maxWidth: 'max-w-3xl' },
+            extreme:{ pairs: 18, colsClass: 'grid-cols-6', aspect: 'aspect-square', emojiSize: 'text-2xl sm:text-4xl', maxWidth: 'max-w-3xl' }
+        };
+
+        // Oyun Durumu (State)
+        let currentLevel = 'normal';
+        let firstCard = null;
+        let secondCard = null;
+        let lockBoard = false;
+        let moves = 0;
+        let matchedPairs = 0;
+        let totalPairs = 8;
+        let timerInterval = null;
+        let secondsElapsed = 0;
+        let gameStarted = false;
+        let soundEnabled = true;
+
+        // DOM Elementleri
+        const gameBoard = document.getElementById('gameBoard');
+        const movesEl = document.getElementById('moves');
+        const timerEl = document.getElementById('timer');
+        const matchesEl = document.getElementById('matches');
+        const restartBtn = document.getElementById('restartBtn');
+        const diffButtons = document.querySelectorAll('.diff-btn');
+        const winModal = document.getElementById('winModal');
+        const finalTimeEl = document.getElementById('finalTime');
+        const finalMovesEl = document.getElementById('finalMoves');
+        const playAgainBtn = document.getElementById('playAgainBtn');
+        const soundToggle = document.getElementById('soundToggle');
+        const soundOnIcon = document.getElementById('soundOnIcon');
+        const soundOffIcon = document.getElementById('soundOffIcon');
+
+        // Tone.js Synthesizer (Ses efektleri)
+        let synth = null;
+        function ensureAudio() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (!synth) {
+                    synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    synth.volume.value = -8;
+                }
+            } catch (e) {
+                console.warn('Ses başlatılamadı:', e);
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            ensureAudio();
+            if (!synth) return;
+            try {
+                const now = Tone.now();
+                if (type === 'flip') {
+                    synth.triggerAttackRelease('C5', '0.08s', now);
+                } else if (type === 'match') {
+                    synth.triggerAttackRelease('E5', '0.12s', now);
+                    synth.triggerAttackRelease('G5', '0.18s', now + 0.08);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease('A3', '0.12s', now);
+                    synth.triggerAttackRelease('F3', '0.15s', now + 0.08);
+                } else if (type === 'win') {
+                    synth.triggerAttackRelease('C5', '0.15s', now);
+                    synth.triggerAttackRelease('E5', '0.15s', now + 0.12);
+                    synth.triggerAttackRelease('G5', '0.15s', now + 0.24);
+                    synth.triggerAttackRelease('C6', '0.4s', now + 0.36);
+                }
+            } catch (e) {
+                // Ses hatalarını sessizce yoksay
+            }
+        }
+
+        // Fisher-Yates Karıştırma Algoritması
+        function shuffle(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // Süre formatlayıcı (MM:SS)
+        function formatTime(sec) {
+            const mins = String(Math.floor(sec / 60)).padStart(2, '0');
+            const secs = String(sec % 60).padStart(2, '0');
+            return `${mins}:${secs}`;
+        }
+
+        // Zamanlayıcıyı başlat
+        function startTimer() {
+            if (gameStarted) return;
+            gameStarted = true;
+            timerInterval = setInterval(() => {
+                secondsElapsed++;
+                timerEl.textContent = formatTime(secondsElapsed);
+            }, 1000);
+        }
+
+        // Zamanlayıcıyı durdur
+        function stopTimer() {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+
+        // Zorluk butonlarının aktif görünümünü güncelle
+        function updateDifficultyUI() {
+            diffButtons.forEach(btn => {
+                if (btn.dataset.level === currentLevel) {
+                    btn.className = 'diff-btn flex-1 md:flex-none px-4 py-2 rounded-xl text-sm font-semibold transition bg-indigo-600 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/50';
+                } else {
+                    btn.className = 'diff-btn flex-1 md:flex-none px-4 py-2 rounded-xl text-sm font-semibold transition text-slate-300 hover:bg-slate-700/60 border border-transparent';
+                }
+            });
+        }
+
+        // Oyunu Başlat / Sıfırla
+        function initGame() {
+            stopTimer();
+            const config = LEVELS[currentLevel];
+            totalPairs = config.pairs;
+            matchedPairs = 0;
+            moves = 0;
+            secondsElapsed = 0;
+            gameStarted = false;
+            firstCard = null;
+            secondCard = null;
+            lockBoard = false;
+
+            // UI güncelleme
+            movesEl.textContent = '0';
+            timerEl.textContent = '00:00';
+            matchesEl.textContent = `0 / ${totalPairs}`;
+            winModal.classList.add('hidden');
+            winModal.classList.remove('flex');
+            updateDifficultyUI();
+
+            // Tahta grid ayarları
+            gameBoard.className = `w-full ${config.maxWidth} grid ${config.colsClass} gap-2.5 sm:gap-3.5 transition-all duration-300`;
+            gameBoard.innerHTML = '';
+
+            // Kart çiftlerini oluştur ve karıştır
+            const selectedEmojis = EMOJI_POOL.slice(0, totalPairs);
+            const cardValues = shuffle([...selectedEmojis, ...selectedEmojis]);
+
+            // Kartları DOM'a ekle
+            cardValues.forEach((emoji) => {
+                const card = document.createElement('div');
+                card.className = `card perspective ${config.aspect}`;
+                card.dataset.value = emoji;
+
+                card.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-front">
+                            <span class="text-slate-500/70 font-bold text-lg sm:text-2xl select-none">?</span>
+                        </div>
+                        <div class="card-back">
+                            <span class="${config.emojiSize} select-none">${emoji}</span>
+                        </div>
+                    </div>
+                `;
+
+                card.addEventListener('click', () => handleCardClick(card));
+                gameBoard.appendChild(card);
+            });
+        }
+
+        // Kart Tıklama Mantığı
+        function handleCardClick(card) {
+            if (lockBoard) return;
+            if (card === firstCard) return;
+            if (card.classList.contains('matched')) return;
+
+            startTimer();
+            playSound('flip');
+            card.classList.add('flipped');
+
+            if (!firstCard) {
+                firstCard = card;
+                return;
+            }
+
+            secondCard = card;
+            moves++;
+            movesEl.textContent = moves;
+            checkForMatch();
+        }
+
+        // Eşleşme Kontrolü
+        function checkForMatch() {
+            const isMatch = firstCard.dataset.value === secondCard.dataset.value;
+
+            if (isMatch) {
+                handleMatch();
+            } else {
+                handleMismatch();
+            }
+        }
+
+        // Doğru Eşleşme
+        function handleMatch() {
+            firstCard.classList.add('matched');
+            secondCard.classList.add('matched');
+            matchedPairs++;
+            matchesEl.textContent = `${matchedPairs} / ${totalPairs}`;
+            playSound('match');
+
+            resetTurn();
+
+            if (matchedPairs === totalPairs) {
+                stopTimer();
+                setTimeout(() => {
+                    playSound('win');
+                    finalTimeEl.textContent = formatTime(secondsElapsed);
+                    finalMovesEl.textContent = moves;
+                    winModal.classList.remove('hidden');
+                    winModal.classList.add('flex');
+                }, 550);
+            }
+        }
+
+        // Yanlış Eşleşme (Otomatik geri kapanma)
+        function handleMismatch() {
+            lockBoard = true;
+            firstCard.classList.add('wrong');
+            secondCard.classList.add('wrong');
+            playSound('wrong');
+
+            setTimeout(() => {
+                firstCard.classList.remove('flipped', 'wrong');
+                secondCard.classList.remove('flipped', 'wrong');
+                resetTurn();
+            }, 850);
+        }
+
+        function resetTurn() {
+            [firstCard, secondCard] = [null, null];
+            lockBoard = false;
+        }
+
+        // Olay Dinleyicileri
+        diffButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (currentLevel === btn.dataset.level) return;
+                currentLevel = btn.dataset.level;
+                initGame();
+            });
+        });
+
+        restartBtn.addEventListener('click', initGame);
+        playAgainBtn.addEventListener('click', initGame);
+
+        soundToggle.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundOnIcon.classList.toggle('hidden', !soundEnabled);
+            soundOffIcon.classList.toggle('hidden', soundEnabled);
+        });
+
+        // Sayfa yüklendiğinde oyunu başlat
+        window.onload = initGame;
+    </script>
+</body>
+</html>
